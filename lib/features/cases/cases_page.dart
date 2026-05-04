@@ -352,23 +352,81 @@ class _StatusesTable extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
 
-    return _FullWidthTable(
-      child: DataTable(
-        columns: [
-          DataColumn(label: Text(l10n.t('latestStatus'))),
-          DataColumn(label: Text(l10n.t('updated'))),
-          DataColumn(label: Text(l10n.t('description'))),
-        ],
-        rows: [
-          for (final status in statuses)
-            DataRow(
-              cells: [
-                DataCell(Text(_text(status['status_display'] ?? status['status']))),
-                DataCell(Text(_date(status['date']))),
-                DataCell(Text(_text(status['description']))),
-              ],
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final tableWidth = constraints.maxWidth < 620 ? 620.0 : constraints.maxWidth;
+
+          return SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: SizedBox(
+              width: tableWidth,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _StatusTableRow(
+                    status: l10n.t('latestStatus'),
+                    updated: l10n.t('updated'),
+                    description: l10n.t('description'),
+                    isHeader: true,
+                    showDivider: true,
+                  ),
+                  for (final (index, status) in statuses.indexed)
+                    _StatusTableRow(
+                      status: _text(status['status_display'] ?? status['status']),
+                      updated: _date(status['date']),
+                      description: _text(status['description']),
+                      showDivider: index < statuses.length - 1,
+                    ),
+                ],
+              ),
             ),
-        ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _StatusTableRow extends StatelessWidget {
+  const _StatusTableRow({
+    required this.status,
+    required this.updated,
+    required this.description,
+    required this.showDivider,
+    this.isHeader = false,
+  });
+
+  final String status;
+  final String updated;
+  final String description;
+  final bool showDivider;
+  final bool isHeader;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final style = isHeader ? theme.textTheme.labelLarge : theme.textTheme.bodyMedium;
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        border: Border(
+          bottom: showDivider
+              ? Divider.createBorderSide(context)
+              : BorderSide.none,
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(width: 180, child: Text(status, style: style)),
+            SizedBox(width: 140, child: Text(updated, style: style)),
+            Expanded(child: Text(description, style: style)),
+          ],
+        ),
       ),
     );
   }
@@ -384,6 +442,7 @@ class _FullWidthTable extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         return Card(
+          clipBehavior: Clip.antiAlias,
           child: SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: ConstrainedBox(

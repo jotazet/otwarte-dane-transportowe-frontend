@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../api/api_client.dart';
 import '../../l10n/app_localizations.dart';
 import '../../shared/api_state.dart';
 import '../../shared/page_header.dart';
+import '../../shared/url_opener.dart';
 
 class DataCatalogPage extends StatelessWidget {
   const DataCatalogPage({super.key});
@@ -63,8 +65,9 @@ class FeedCatalogDetailPage extends StatelessWidget {
             }
 
             final organization = snapshot.data!;
-            final feeds = _mapList(organization['feeds']);
-            final gbfsFeeds = _mapList(organization['gbfs_feeds']);
+            final feedGroups = [
+              ..._mapList(organization['feeds']).map(_FeedGroup.fromFeed),
+            ].where((group) => group.rows.isNotEmpty).toList();
 
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -82,17 +85,14 @@ class FeedCatalogDetailPage extends StatelessWidget {
                     _DetailRow(label: l10n.t('phone'), value: _text(organization['phone_number'])),
                   ],
                 ),
-                if (feeds.isNotEmpty) ...[
+                if (feedGroups.isNotEmpty) ...[
                   const SizedBox(height: 24),
-                  Text(l10n.t('staticFeeds'), style: Theme.of(context).textTheme.titleLarge),
-                  const SizedBox(height: 12),
-                  _FeedsTable(feeds: feeds),
-                ],
-                if (gbfsFeeds.isNotEmpty) ...[
-                  const SizedBox(height: 24),
-                  Text('GBFS', style: Theme.of(context).textTheme.titleLarge),
-                  const SizedBox(height: 12),
-                  _GbfsFeedsTable(feeds: gbfsFeeds),
+                  Text(l10n.t('feedGroups'), style: Theme.of(context).textTheme.titleLarge),
+                  const SizedBox(height: 16),
+                  for (final group in feedGroups) ...[
+                    _FeedGroupSection(group: group),
+                    const SizedBox(height: 20),
+                  ],
                 ],
               ],
             );
@@ -166,6 +166,7 @@ class _FeedCatalogTableState extends State<_FeedCatalogTable> {
               onChanged: (value) => setState(() => _realtimeType = value),
             ),
           ),
+          DataColumn(label: Text(l10n.t('publicOrganization'))),
         ],
         rows: [
           for (final organization in filteredOrganizations)
@@ -178,6 +179,7 @@ class _FeedCatalogTableState extends State<_FeedCatalogTable> {
                 DataCell(Text(_text(organization['region']))),
                 DataCell(Text(_stringList(organization['static_types']).join(', '))),
                 DataCell(Text(_stringList(organization['dynamic_types']).join(', '))),
+                DataCell(_BooleanIcon(value: _boolOrNull(organization['is_public']))),
               ],
             ),
         ],
@@ -324,10 +326,28 @@ class _HeaderFilter extends StatelessWidget {
 
 const _allFilterValue = '__all__';
 
-class _FeedsTable extends StatelessWidget {
-  const _FeedsTable({required this.feeds});
+class _FeedGroupSection extends StatelessWidget {
+  const _FeedGroupSection({required this.group});
 
-  final List<Map<String, dynamic>> feeds;
+  final _FeedGroup group;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(group.name, style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height: 8),
+        _FeedRowsTable(rows: group.rows),
+      ],
+    );
+  }
+}
+
+class _FeedRowsTable extends StatelessWidget {
+  const _FeedRowsTable({required this.rows});
+
+  final List<_FeedRow> rows;
 
   @override
   Widget build(BuildContext context) {
@@ -336,19 +356,21 @@ class _FeedsTable extends StatelessWidget {
     return _FullWidthTable(
       child: DataTable(
         columns: [
-          DataColumn(label: Text(l10n.t('name'))),
           DataColumn(label: Text(l10n.t('feedTypes'))),
+          DataColumn(label: Text(l10n.t('original'))),
+          DataColumn(label: Text(l10n.t('interval'))),
           DataColumn(label: Text(l10n.t('license'))),
-          const DataColumn(label: Text('URL')),
+          DataColumn(label: Text(l10n.t('actions'))),
         ],
         rows: [
-          for (final feed in feeds)
+          for (final row in rows)
             DataRow(
               cells: [
-                DataCell(Text(_text(feed['name']))),
-                DataCell(Text(_text(feed['data_type']).toUpperCase())),
-                DataCell(Text(_text(_staticFeed(feed)['license']))),
-                DataCell(SelectableText(_text(_staticFeed(feed)['download_url']))),
+                DataCell(Text(row.type)),
+                DataCell(_BooleanIcon(value: row.isOriginal)),
+                DataCell(Text(row.interval)),
+                DataCell(Text(row.license)),
+                DataCell(_DownloadActions(url: row.url)),
               ],
             ),
         ],
@@ -357,36 +379,62 @@ class _FeedsTable extends StatelessWidget {
   }
 }
 
-class _GbfsFeedsTable extends StatelessWidget {
-  const _GbfsFeedsTable({required this.feeds});
+class _BooleanIcon extends StatelessWidget {
+  const _BooleanIcon({required this.value});
 
-  final List<Map<String, dynamic>> feeds;
+  final bool? value;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+
+    return switch (value) {
+      true => Icon(Icons.check_circle, color: colorScheme.primary),
+      false => Icon(Icons.cancel, color: colorScheme.onSurfaceVariant),
+      null => const Text('-'),
+    };
+  }
+}
+
+class _DownloadActions extends StatelessWidget {
+  const _DownloadActions({required this.url});
+
+  final String url;
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final colorScheme = Theme.of(context).colorScheme;
 
-    return _FullWidthTable(
-      child: DataTable(
-        columns: [
-          const DataColumn(label: Text('Protocol')),
-          DataColumn(label: Text(l10n.t('license'))),
-          const DataColumn(label: Text('Endpoint')),
-          const DataColumn(label: Text('URL')),
-        ],
-        rows: [
-          for (final feed in feeds)
-            for (final endpoint in _mapList(feed['endpoints']))
-              DataRow(
-                cells: [
-                  DataCell(Text(_text(feed['protocol']).toUpperCase())),
-                  DataCell(Text(_text(feed['license']))),
-                  DataCell(Text(_text(endpoint['endpoint_type']))),
-                  DataCell(SelectableText(_text(endpoint['feed_url']))),
-                ],
-              ),
-        ],
-      ),
+    if (url == '-') {
+      return const Text('-');
+    }
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        IconButton(
+          tooltip: l10n.t('downloadFile'),
+          color: colorScheme.primary,
+          onPressed: () async {
+            final opened = await openExternalUrl(url);
+            if (!opened && context.mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text(l10n.t('openLinkError'))),
+              );
+            }
+          },
+          icon: const Icon(Icons.file_download_outlined),
+        ),
+        IconButton(
+          tooltip: l10n.t('copyLink'),
+          color: colorScheme.primary,
+          onPressed: () async {
+            await Clipboard.setData(ClipboardData(text: url));
+          },
+          icon: const Icon(Icons.copy_outlined),
+        ),
+      ],
     );
   }
 }
@@ -476,10 +524,67 @@ class _PageScaffold extends StatelessWidget {
   }
 }
 
-Map<String, dynamic> _staticFeed(Map<String, dynamic> feed) {
-  final staticFeed = feed['static_feed'];
-  if (staticFeed is Map) {
-    return staticFeed.cast<String, dynamic>();
+class _FeedGroup {
+  const _FeedGroup({
+    required this.name,
+    required this.rows,
+  });
+
+  factory _FeedGroup.fromFeed(Map<String, dynamic> feed) {
+    final rows = <_FeedRow>[];
+    final staticFeed = _map(feed['static_feed']);
+    final realtimeFeed = _map(feed['realtime_feed']);
+
+    if (staticFeed.isNotEmpty) {
+      rows.add(
+        _FeedRow(
+          type: _text(feed['data_type']).toUpperCase(),
+          isOriginal: _boolOrNull(staticFeed['is_original']),
+          interval: _refreshTimesText(staticFeed),
+          license: _text(staticFeed['license']),
+          url: _text(staticFeed['download_url']),
+        ),
+      );
+    }
+
+    for (final endpoint in _mapList(realtimeFeed['endpoints'])) {
+      rows.add(
+        _FeedRow(
+          type: _text(endpoint['endpoint_type']),
+          isOriginal: _boolOrNull(endpoint['is_original']),
+          interval: _intervalText(endpoint['interval']),
+          license: _text(realtimeFeed['license']),
+          url: _text(endpoint['feed_url']),
+        ),
+      );
+    }
+
+    return _FeedGroup(name: _text(feed['name']), rows: rows);
+  }
+
+  final String name;
+  final List<_FeedRow> rows;
+}
+
+class _FeedRow {
+  const _FeedRow({
+    required this.type,
+    required this.isOriginal,
+    required this.interval,
+    required this.license,
+    required this.url,
+  });
+
+  final String type;
+  final bool? isOriginal;
+  final String interval;
+  final String license;
+  final String url;
+}
+
+Map<String, dynamic> _map(Object? value) {
+  if (value is Map) {
+    return value.cast<String, dynamic>();
   }
   return const {};
 }
@@ -505,4 +610,28 @@ List<String> _unique(Iterable<String> values) {
 String _text(Object? value) {
   final text = value?.toString().trim() ?? '';
   return text.isEmpty ? '-' : text;
+}
+
+bool? _boolOrNull(Object? value) {
+  if (value is bool) {
+    return value;
+  }
+  return null;
+}
+
+String _intervalText(Object? value) {
+  if (value is num) {
+    return '${value.toString()} s';
+  }
+  final text = value?.toString().trim() ?? '';
+  return text.isEmpty ? '-' : '$text s';
+}
+
+String _refreshTimesText(Map<String, dynamic> feed) {
+  final times = [
+    _text(feed['download_time_1']),
+    _text(feed['download_time_2']),
+  ].where((time) => time != '-').toList();
+
+  return times.isEmpty ? '-' : times.join(', ');
 }
