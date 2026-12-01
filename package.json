@@ -16,16 +16,16 @@
     "@emotion/cache": "^11.14.0",
     "@emotion/react": "^11.14.0",
     "@emotion/styled": "^11.14.1",
-    "@mui/material": "^9.5.0",
-    "@mui/material-nextjs": "^9.5.0",
-    "@uiw/react-md-editor": "^4.2.3",
+    "@mui/material": "^9.6.0",
+    "@mui/material-nextjs": "^9.6.0",
+    "@uiw/react-md-editor": "^4.2.4",
     "next": "16.4.6",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-icons": "^5.7.0",
     "react-markdown": "^10.1.0",
     "remark-gfm": "^4.0.1",
-    "remove-markdown": "^0.8.0"
+    "remove-markdown": "^0.8.1"
   },
   "devDependencies": {
     "@types/node": "^24",
@@ -33,8 +33,8 @@
     "@types/react-dom": "^19",
     "eslint": "^10",
     "eslint-config-next": "16.4.6",
-    "prettier": "3.9.10",
+    "prettier": "3.10.1",
     "typescript": "^5",
-    "vitest": "5.1.0"
+    "vitest": "5.1.1"
   }
 }
